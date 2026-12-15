@@ -110,13 +110,62 @@ public class App {
 
     // ---------- Actions : blocs et wallets ----------
 
+    // Raccourcit un texte à n caractères au plus.
+    // ATTENTION : substring(0, n) planterait sur un texte plus court que n. C'est
+    // justement le cas de previousHash après falsifierBloc() : il vaut "triche" (6
+    // caractères). C'est aussi pour ça qu'il ne faut plus utiliser substring(0, 15)
+    // directement, ni dans App ni dans Bloc.toString().
+    static String court(String s, int n) {
+        return s.length() <= n ? s : s.substring(0, n) + "...";
+    }
+
+    // Construit le tableau d'une liste de transactions (réutilisable partout).
+    static String[][] tableauTransactions(ArrayList<Transaction> liste) {
+        // + 1 : la ligne 0 est l'en-tête, pas une transaction.
+        String[][] data = new String[liste.size() + 1][3];
+        data[0][0] = "N°";
+        data[0][1] = "Id";
+        data[0][2] = "Montant";
+        for (int i = 0; i < liste.size(); i++) {
+            Transaction t = liste.get(i);
+            data[i + 1][0] = String.valueOf(i + 1);
+            data[i + 1][1] = court(t.transactionId, 15);
+            data[i + 1][2] = String.valueOf(t.amount);
+        }
+        return data;
+    }
+
     static void afficherChaine() {
         if (blockchain.isEmpty()) {
             System.out.println("La chaîne est vide.");
             return;
         }
-        for (Bloc bloc : blockchain) {
-            System.out.println(bloc);
+
+        // 4 colonnes : numéro, hash, hash précédent, nombre de transactions.
+        String[][] data = new String[blockchain.size() + 1][4];
+        data[0][0] = "Bloc";
+        data[0][1] = "Hash";
+        data[0][2] = "Précédent";
+        data[0][3] = "Nombres de transactions";
+        for (int i = 0; i < blockchain.size(); i++) {
+            Bloc b = blockchain.get(i);
+            // Décalage : le bloc i est à la ligne i + 1 (la ligne 0 est l'en-tête).
+            data[i + 1][0] = String.valueOf(i + 1); // affichage à partir de 1
+            data[i + 1][1] = court(b.hash, 15);
+            data[i + 1][2] = court(b.previousHash, 15);
+            data[i + 1][3] = String.valueOf(b.transactions.size());
+        }
+        OutputDisplay.displayTableau(data);
+
+        // Le détail de chaque bloc, sous le tableau principal.
+        for (int i = 0; i < blockchain.size(); i++) {
+            Bloc b = blockchain.get(i);
+            // Un bloc sans transaction donnerait un tableau avec seulement l'en-tête.
+            if (b.transactions.isEmpty()) {
+                continue;
+            }
+            System.out.println("\nTransactions du bloc " + (i + 1) + " :");
+            OutputDisplay.displayTableau(tableauTransactions(b.transactions));
         }
     }
 
@@ -308,28 +357,7 @@ public class App {
             System.out.println("Aucune transaction en attente.");
             return;
         }
-
-        // + 1 : la ligne 0 est l'en-tête. 3 colonnes : numéro, id, montant.
-        String[][] data = new String[enAttente.size() + 1][3];
-        data[0][0] = "N°";
-        data[0][1] = "Id";
-        data[0][2] = "Montant";
-
-        for (int i = 0; i < enAttente.size(); i++) {
-            Transaction t = enAttente.get(i);
-
-            // Décalage : la transaction i est à la ligne i + 1 du tableau.
-            data[i + 1][0] = String.valueOf(i + 1);
-            // substring(0, 10) : le début de l'id suffit pour les distinguer.
-            // Pas de risque de plantage : transactionId est toujours rempli à ce stade
-            // (par creerArgentInitial pour la genèse, par processTransaction sinon).
-            data[i + 1][1] = t.transactionId.substring(0, 10) + "...";
-            // String.valueOf : le tableau ne contient que des String, et une cellule
-            // null ferait planter displayTableau. Le montant s'affiche en "100.0".
-            data[i + 1][2] = String.valueOf(t.amount);
-        }
-
-        OutputDisplay.displayTableau(data);
+        OutputDisplay.displayTableau(tableauTransactions(enAttente));
     }
 
     static void minerBloc() {
