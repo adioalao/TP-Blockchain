@@ -1,18 +1,30 @@
+import java.security.PublicKey;
 import java.security.Security;
 import java.util.ArrayList;
 import java.util.Scanner;
-import models.*;
+import models.Bloc;
+import models.Ledger;
+import models.Transaction;
+import models.TransactionInput;
+import models.TransactionOutput;
+import models.Wallet;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import utils.StringUtil;
 
 public class App {
 
-    public static int level = 6;
+    public static int level = 4;
     public static ArrayList<Bloc> blockchain = new ArrayList<>();
     public static ArrayList<Wallet> wallets = new ArrayList<>();
     static Scanner sc = new Scanner(System.in);
     // File d'attente : transactions acceptées mais pas encore dans un bloc.
     public static ArrayList<Transaction> enAttente = new ArrayList<>();
+
+    // Wallet "source" : émetteur des transactions de genèse. Il n'est PAS dans
+    // `wallets`, donc il n'apparaît pas dans les listes du menu.
+    // Il est créé dans main(), pas ici : une initialisation à cet endroit
+    // s'exécuterait AVANT Security.addProvider(...) et planterait (provider "BC").
+    static Wallet coinbase;
 
     // ---------- Fonctions de lecture ----------
 
@@ -42,6 +54,16 @@ public class App {
     // L'utilisateur tape un numéro à partir de 1, la liste commence à 0.
     static boolean numeroValide(int n, int taille) {
         return n >= 1 && n <= taille;
+    }
+
+    // Demande un numéro de wallet et renvoie le wallet, ou null si le numéro est invalide.
+    static Wallet lireWallet(String question) {
+        int n = lireEntier(question);
+        if (!numeroValide(n, wallets.size())) {
+            System.out.println("Numéro invalide.");
+            return null;
+        }
+        return wallets.get(n - 1);
     }
 
     // ---------- Partie I : blocs ----------
@@ -85,17 +107,7 @@ public class App {
         return true;
     }
 
-    // ---------- Actions du menu ----------
-
-    static void ajouterBloc() {
-        System.out.print("Contenu du bloc : ");
-        String contenu = sc.nextLine();
-        // Si la chaîne est vide, ce bloc est la genèse : previousHash = 64 zéros.
-        String precedent = blockchain.isEmpty()
-            ? "0".repeat(64)
-            : blockchain.getLast().hash;
-        addBloc(new Bloc(precedent, contenu));
-    }
+    // ---------- Actions : blocs et wallets ----------
 
     static void afficherChaine() {
         if (blockchain.isEmpty()) {
@@ -134,7 +146,7 @@ public class App {
 
     static void listerWallets() {
         if (wallets.isEmpty()) {
-            System.out.println("Aucun wallet.");
+            System.out.println("Aucun wallet (action 1).");
             return;
         }
         for (int i = 0; i < wallets.size(); i++) {
@@ -150,64 +162,179 @@ public class App {
         }
     }
 
-    static void testerSignature() {
-        if (wallets.size() < 2) {
-            System.out.println("Il faut au moins 2 wallets (action 5).");
+    // ---------- Actions : argent, soldes, envois ----------
+
+    // Genèse : crée de l'argent à partir de rien, au profit de `destinataire`.
+    static void creerArgentInitial(PublicKey destinataire, float montant) {
+        if (montant <= 0) {
+            System.out.println("Montant invalide.");
             return;
         }
 
-        // On affiche les wallets AVANT de poser les questions, sinon l'utilisateur
-        // doit deviner les numéros disponibles.
-        System.out.println("Wallets disponibles :");
-        listerWallets();
-
-        int a = lireEntier("Numéro du wallet émetteur : ");
-        int b = lireEntier("Numéro du wallet destinataire : ");
-        if (
-            !numeroValide(a, wallets.size()) || !numeroValide(b, wallets.size())
-        ) {
-            System.out.println("Numéro invalide.");
-            return;
-        }
-        float montant = lireDecimal("Montant : ");
-
-        // new ArrayList<>() : inputs vides. On teste seulement la signature,
-        // pas le traitement (processTransaction refuserait : aucun billet).
-        Wallet emetteur = wallets.get(a - 1);
-        Transaction t = new Transaction(
-            emetteur.publicKey,
-            wallets.get(b - 1).publicKey,
+        // Transaction signée par coinbase, avec une liste d'inputs VIDE
+        // (aucun billet n'est dépensé : l'argent est créé).
+        Transaction genese = new Transaction(
+            coinbase.publicKey,
+            destinataire,
             montant,
             new ArrayList<>()
         );
-        emetteur.signTransaction(t);
-        System.out.println("Signature valide ? " + t.verifySignature()); // true attendu
+        coinbase.signTransaction(genese);
 
-        // On change le montant APRÈS la signature : le texte signé n'est plus le même.
-        t.amount = montant + 1;
-        System.out.println(
-            "Après modification du montant : " + t.verifySignature()
-        ); // false attendu
+        genese.transactionId = genese.calculateHash();
+        TransactionOutput billet = new TransactionOutput(
+            destinataire,
+            montant,
+            genese.transactionId
+        );
+        genese.outputs.add(billet); // Pour garder l'historique de ce qu'elle a créé comme billet initial
+
+        Ledger.UTXOs.put(billet.id, billet);
+
+        enAttente.add(genese);
+        System.out.println("Argent initial créé. Valeur : " + montant);
     }
 
-    static void creerArgentInitial() {
-        System.out.println("Pas encore implémenté.");
+    // Renvoie le solde au lieu de l'afficher, pour pouvoir le réutiliser.
+    static float calculerSolde(PublicKey pubkey) {
+        float somme = 0;
+        for (TransactionOutput t : Ledger.UTXOs.values()) {
+            if (t.reciepient.equals(pubkey)) {
+                somme += t.amount;
+            }
+        }
+        return somme;
     }
 
     static void afficherSoldes() {
-        System.out.println("Pas encore implémenté.");
+        if (wallets.isEmpty()) {
+            System.out.println("Aucun wallet (action 1).");
+            return;
+        }
+        for (int i = 0; i < wallets.size(); i++) {
+            System.out.println(
+                "Wallet " +
+                    (i + 1) +
+                    " : " +
+                    calculerSolde(wallets.get(i).publicKey)
+            );
+        }
     }
 
-    static void envoyerFonds() {
-        System.out.println("Pas encore implémenté.");
+    static void envoyerFonds(
+        Wallet senderWallet,
+        PublicKey receiver,
+        float amount
+    ) {
+        ArrayList<TransactionInput> inputs = new ArrayList<>();
+        for (TransactionOutput current : Ledger.UTXOs.values()) {
+            if (current.reciepient.equals(senderWallet.publicKey)) {
+                inputs.add(new TransactionInput(current.id));
+            }
+        }
+
+        Transaction transac = new Transaction(
+            senderWallet.publicKey,
+            receiver,
+            amount,
+            inputs
+        );
+        senderWallet.signTransaction(transac);
+
+        if (transac.processTransaction()) {
+            enAttente.add(transac); // ajout au transaction traitée mais non miner
+            System.out.println(
+                "Envoi de " + amount + " effectué (en attente de minage)"
+            );
+        } else {
+            System.out.println("Erreur lors de l'envoi");
+        }
     }
 
     static void voirEnAttente() {
-        System.out.println("Pas encore implémenté.");
+        if (enAttente.isEmpty()) {
+            System.out.println("Aucune transaction en attente.");
+            return;
+        }
+        for (int i = 0; i < enAttente.size(); i++) {
+            Transaction t = enAttente.get(i);
+            System.out.println(
+                i +
+                    1 +
+                    ". " +
+                    t.transactionId.substring(0, 10) +
+                    "... : " +
+                    t.amount
+            );
+        }
     }
 
     static void minerBloc() {
-        System.out.println("Pas encore implémenté.");
+        if (enAttente.isEmpty()) {
+            System.out.println("Aucune transaction en attente.");
+            return;
+        }
+
+        String precedent = blockchain.isEmpty()
+            ? "0".repeat(64)
+            : blockchain.getLast().hash;
+
+        Bloc bloc = new Bloc(precedent);
+        for (Transaction t : enAttente) {
+            bloc.addTransaction(t);
+        }
+
+        // addBloc() mine PUIS ajoute à la chaîne (dans cet ordre).
+        addBloc(bloc);
+
+        // On vide la file APRÈS le minage. Le bloc a sa propre liste : vider
+        // enAttente ne retire rien du bloc. Sans ce vidage, les mêmes transactions
+        // seraient rangées une deuxième fois dans le bloc suivant.
+        int nombre = bloc.transactions.size();
+        enAttente.clear();
+        System.out.println("Bloc ajouté avec " + nombre + " transaction(s).");
+    }
+
+    // ---------- Actions du menu qui demandent des saisies ----------
+
+    static void menuCreerArgentInitial() {
+        if (wallets.isEmpty()) {
+            System.out.println("Aucun wallet (action 1).");
+            return;
+        }
+        listerWallets();
+        Wallet w = lireWallet("Wallet qui reçoit l'argent : ");
+        if (w == null) {
+            return;
+        }
+        float montant = lireDecimal("Montant : ");
+        creerArgentInitial(w.publicKey, montant);
+    }
+
+    static void menuEnvoyerFonds() {
+        if (wallets.size() < 2) {
+            System.out.println("Il faut au moins 2 wallets (action 1).");
+            return;
+        }
+        System.out.println("Wallets disponibles :");
+        listerWallets();
+        Wallet emetteur = lireWallet("Numéro du wallet émetteur : ");
+        if (emetteur == null) {
+            return;
+        }
+        Wallet destinataire = lireWallet("Numéro du wallet destinataire : ");
+        if (destinataire == null) {
+            return;
+        }
+
+        if (emetteur == destinataire) {
+            System.out.println(
+                "L'émetteur et le destinataire sont identiques."
+            );
+            return;
+        }
+        float montant = lireDecimal("Montant : ");
+        envoyerFonds(emetteur, destinataire.publicKey, montant);
     }
 
     // ---------- Menu ----------
@@ -221,8 +348,8 @@ public class App {
         System.out.println("5. Envoyer des fonds");
         System.out.println("6. Voir les transactions en attente");
         System.out.println("7. Miner un bloc");
-        System.out.println("8. Afficher la chaîne");
-        System.out.println("9. Vérifier la chaîne");
+        System.out.println("8. Afficher la chaîne de bloc");
+        System.out.println("9. Vérifier la chaîne de bloc");
         System.out.println("10. Falsifier un bloc");
         System.out.println("0. Quitter");
     }
@@ -230,6 +357,7 @@ public class App {
     public static void main(String[] args) {
         // DOIT venir avant le premier new Wallet() : Wallet utilise le provider "BC".
         Security.addProvider(new BouncyCastleProvider());
+        coinbase = new Wallet();
 
         boolean continuer = true;
         while (continuer) {
@@ -238,9 +366,9 @@ public class App {
             switch (choix) {
                 case 1 -> creerWallet();
                 case 2 -> listerWallets();
-                case 3 -> creerArgentInitial();
+                case 3 -> menuCreerArgentInitial();
                 case 4 -> afficherSoldes();
-                case 5 -> envoyerFonds();
+                case 5 -> menuEnvoyerFonds();
                 case 6 -> voirEnAttente();
                 case 7 -> minerBloc();
                 case 8 -> afficherChaine();
@@ -250,6 +378,6 @@ public class App {
                 default -> System.out.println("Choix inconnu.");
             }
         }
-        System.out.println("Au revoir.");
+        System.out.println("\n\nAu revoir  !!!.");
     }
 }

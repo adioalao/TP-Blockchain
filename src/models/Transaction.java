@@ -30,9 +30,6 @@ public class Transaction {
         this.timestamp = new Date().getTime() / 1000;
     }
 
-    // ATTENTION : le texte signé ici doit être EXACTEMENT le même que dans
-    // verifySignature(), même ordre, mêmes champs. Sinon la vérification échoue
-    // alors que personne n'a triché.
     public void createSignature(PrivateKey privateKey) {
         String data =
             StringUtil.getStringFromKey(sender) +

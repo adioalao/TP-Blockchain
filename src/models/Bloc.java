@@ -1,5 +1,6 @@
 package models;
 
+import java.util.ArrayList;
 import java.util.Date;
 import utils.StringUtil;
 
@@ -7,39 +8,64 @@ public class Bloc {
 
     public String hash;
     public String previousHash;
-    private String data;
+    public ArrayList<Transaction> transactions = new ArrayList<>();
     private long timestamp;
     private int nonce;
 
-    @Override
-    public String toString() {
-        return StringUtil.getJson(this);
-    }
-
-    public Bloc(String previousHash, String payload) {
+    public Bloc(String previousHash) {
         this.previousHash = previousHash;
-        this.data = payload;
         this.timestamp = new Date().getTime() / 1000;
         this.hash = calculateHash();
     }
 
+    public void addTransaction(Transaction t) {
+        transactions.add(t);
+    }
+
     public String calculateHash() {
+        // Le hash du bloc dépend de ses transactions, via leurs identifiants
+        String ids = "";
+        for (Transaction t : transactions) {
+            ids += t.transactionId;
+        }
         return StringUtil.applySha256(
             previousHash +
-                data +
+                ids +
                 Long.toString(timestamp) +
                 Integer.toString(nonce)
         );
     }
 
     public void mining(int difficulty) {
-        String target = new String(new char[difficulty]).replace('\0', '0');
+        String target = "0".repeat(difficulty);
+
+        // Recalcul INDISPENSABLE avant la boucle : le hash du constructeur ne
+        // tient pas compte des transactions ajoutées depuis.
+        hash = calculateHash();
 
         while (!hash.substring(0, difficulty).equals(target)) {
             nonce++;
             hash = calculateHash();
         }
-
         System.out.println("Bloc miné : " + hash);
+    }
+
+    @Override
+    public String toString() {
+        String s =
+            "Bloc " +
+            hash.substring(0, 10) +
+            "... (précédent : " +
+            previousHash.substring(0, 10) +
+            "...)\n";
+        for (Transaction t : transactions) {
+            s +=
+                "   - " +
+                t.transactionId.substring(0, 10) +
+                "... : " +
+                t.amount +
+                "\n";
+        }
+        return s;
     }
 }

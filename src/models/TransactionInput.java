@@ -8,4 +8,12 @@ public class TransactionInput {
     public TransactionInput(String transactionOutputId) {
         this.transactionOutputId = transactionOutputId;
     }
+
+    public TransactionInput(
+        String transactionOutputId,
+        TransactionOutput utxo
+    ) {
+        this.transactionOutputId = transactionOutputId;
+        this.utxo = utxo;
+    }
 }
