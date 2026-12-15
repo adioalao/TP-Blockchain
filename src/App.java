@@ -174,6 +174,34 @@ public class App {
 
     // ---------- Actions : argent, soldes, envois ----------
 
+    // Vrai si `destinataire` a déjà reçu une genèse, minée ou en attente.
+    static boolean aDejaRecuGenese(PublicKey destinataire) {
+        // 1. Les genèses en attente.
+        for (Transaction t : enAttente) {
+            if (estGeneseDe(t, destinataire)) {
+                return true;
+            }
+        }
+        // 2. Les genèses déjà rangées dans un bloc. On doit regarder DANS la chaîne :
+        // après le minage, enAttente est vidée, donc elle ne se souvient plus de rien.
+        for (Bloc bloc : blockchain) {
+            for (Transaction t : bloc.transactions) {
+                if (estGeneseDe(t, destinataire)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Une genèse = émise par coinbase. On vérifie aussi le destinataire.
+    static boolean estGeneseDe(Transaction t, PublicKey destinataire) {
+        return (
+            t.sender.equals(coinbase.publicKey) &&
+            t.receiver.equals(destinataire)
+        );
+    }
+
     // Genèse : crée de l'argent à partir de rien, au profit de `destinataire`.
     static void creerArgentInitial(PublicKey destinataire, float montant) {
         if (montant <= 0) {
@@ -181,8 +209,13 @@ public class App {
             return;
         }
 
-        // Transaction signée par coinbase, avec une liste d'inputs VIDE
-        // (aucun billet n'est dépensé : l'argent est créé).
+        // Refus AVANT toute création : si on refusait après, le billet serait déjà
+        // dans Ledger.UTXOs et l'argent existerait quand même.
+        if (aDejaRecuGenese(destinataire)) {
+            System.out.println("Ce wallet a déjà reçu de l'argent initial.");
+            return;
+        }
+
         Transaction genese = new Transaction(
             coinbase.publicKey,
             destinataire,
@@ -197,10 +230,9 @@ public class App {
             montant,
             genese.transactionId
         );
-        genese.outputs.add(billet); // Pour garder l'historique de ce qu'elle a créé comme billet initial
+        genese.outputs.add(billet);
 
         Ledger.UTXOs.put(billet.id, billet);
-
         enAttente.add(genese);
         System.out.println("Argent initial créé. Valeur : " + montant);
     }
