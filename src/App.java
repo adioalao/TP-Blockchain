@@ -221,14 +221,24 @@ public class App {
             System.out.println("Aucun wallet (action 1).");
             return;
         }
+        String[][] data = new String[wallets.size() + 1][2];
+        data[0][0] = "Wallet";
+        data[0][1] = "Solde";
         for (int i = 0; i < wallets.size(); i++) {
-            System.out.println(
-                "Wallet " +
-                    (i + 1) +
-                    " : " +
-                    calculerSolde(wallets.get(i).publicKey)
+            String cle = Float.toString(
+                calculerSolde(wallets.get(i).publicKey)
             );
+
+            // Décalage : le wallet i du programme est à la ligne i + 1 du tableau,
+            // car la ligne 0 est l'en-tête.
+            data[i + 1][0] = String.valueOf(i + 1); // numéro affiché : à partir de 1
+            // On affiche la FIN de la clé : le début est identique pour toutes les
+            // clés de la même courbe, il ne permettrait pas de les distinguer.
+            // data[i + 1][1] = "..." + cle.substring(cle.length() - 12);
+            data[i + 1][1] = cle;
         }
+
+        OutputDisplay.displayTableau(data);
     }
 
     static void envoyerFonds(
@@ -266,17 +276,28 @@ public class App {
             System.out.println("Aucune transaction en attente.");
             return;
         }
+
+        // + 1 : la ligne 0 est l'en-tête. 3 colonnes : numéro, id, montant.
+        String[][] data = new String[enAttente.size() + 1][3];
+        data[0][0] = "N°";
+        data[0][1] = "Id";
+        data[0][2] = "Montant";
+
         for (int i = 0; i < enAttente.size(); i++) {
             Transaction t = enAttente.get(i);
-            System.out.println(
-                i +
-                    1 +
-                    ". " +
-                    t.transactionId.substring(0, 10) +
-                    "... : " +
-                    t.amount
-            );
+
+            // Décalage : la transaction i est à la ligne i + 1 du tableau.
+            data[i + 1][0] = String.valueOf(i + 1);
+            // substring(0, 10) : le début de l'id suffit pour les distinguer.
+            // Pas de risque de plantage : transactionId est toujours rempli à ce stade
+            // (par creerArgentInitial pour la genèse, par processTransaction sinon).
+            data[i + 1][1] = t.transactionId.substring(0, 10) + "...";
+            // String.valueOf : le tableau ne contient que des String, et une cellule
+            // null ferait planter displayTableau. Le montant s'affiche en "100.0".
+            data[i + 1][2] = String.valueOf(t.amount);
         }
+
+        OutputDisplay.displayTableau(data);
     }
 
     static void minerBloc() {
@@ -327,7 +348,7 @@ public class App {
             return;
         }
         System.out.println("Wallets disponibles :");
-        listerWallets();
+        afficherSoldes();
         Wallet emetteur = lireWallet("Numéro du wallet émetteur : ");
         if (emetteur == null) {
             return;
