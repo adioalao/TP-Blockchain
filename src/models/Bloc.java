@@ -54,14 +54,15 @@ public class Bloc {
     public String toString() {
         String s =
             "Bloc " +
-            hash.substring(0, 10) +
+            hash.substring(0, 15) +
             "... (précédent : " +
-            previousHash.substring(0, 10) +
+            previousHash.substring(0, 15) +
             "...)\n";
+        s += "    * Transation de ce bloc : \n";
         for (Transaction t : transactions) {
             s +=
                 "   - " +
-                t.transactionId.substring(0, 10) +
+                t.transactionId.substring(0, 15) +
                 "... : " +
                 t.amount +
                 "\n";

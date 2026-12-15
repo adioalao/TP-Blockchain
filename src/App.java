@@ -9,6 +9,7 @@ import models.TransactionInput;
 import models.TransactionOutput;
 import models.Wallet;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import utils.OutputDisplay;
 import utils.StringUtil;
 
 public class App {
@@ -149,17 +150,26 @@ public class App {
             System.out.println("Aucun wallet (action 1).");
             return;
         }
+
+        // + 1 : la première ligne (indice 0) est l'en-tête, pas un wallet.
+        // 2 : deux colonnes, le numéro et la fin de la clé.
+        String[][] data = new String[wallets.size() + 1][2];
+        data[0][0] = "Wallet";
+        data[0][1] = "Clé (fin)";
+
         for (int i = 0; i < wallets.size(); i++) {
             String cle = StringUtil.getStringFromKey(wallets.get(i).publicKey);
+
+            // Décalage : le wallet i du programme est à la ligne i + 1 du tableau,
+            // car la ligne 0 est l'en-tête.
+            data[i + 1][0] = String.valueOf(i + 1); // numéro affiché : à partir de 1
             // On affiche la FIN de la clé : le début est identique pour toutes les
             // clés de la même courbe, il ne permettrait pas de les distinguer.
-            System.out.println(
-                "Wallet " +
-                    (i + 1) +
-                    " : ..." +
-                    cle.substring(cle.length() - 12)
-            );
+            // data[i + 1][1] = "..." + cle.substring(cle.length() - 12);
+            data[i + 1][1] = cle;
         }
+
+        OutputDisplay.displayTableau(data);
     }
 
     // ---------- Actions : argent, soldes, envois ----------
